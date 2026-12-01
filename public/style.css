@@ -628,12 +628,22 @@ Toolbar
     cursor: text;
 }
 
-/* $$ ... $$ : a free-standing, centred equation */
+/* $$ ... $$ : a free-standing equation on its own line, starting at the
+   left edge of the column (not centred); a little larger, with breathing
+   room above and below */
 .latex-formula[data-display="1"] {
     display: block;
-    text-align: center;
-    margin: 3px 0;
-    padding: 0;
+    text-align: left;
+    margin: 7px 0;
+    padding: 2px 0;
+}
+
+/* formulas a little larger than body text, like the AI chat apps */
+.latex-formula .katex {
+    font-size: 1.08em !important;
+}
+.latex-formula[data-display="1"] .katex {
+    font-size: 1.2em !important;
 }
 
 /* a long formula cut at commas: every piece may wrap onto the next line */
@@ -990,3 +1000,10 @@ Toolbar
 
 }
 
+
+/* KaTeX's own display mode centres the formula; keep it at the left edge */
+.latex-formula[data-display="1"] .katex-display,
+.latex-formula[data-display="1"] .katex-display > .katex,
+.latex-formula[data-display="1"] .katex-display > .katex > .katex-html {
+    text-align: left !important;
+}

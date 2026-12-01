@@ -222,6 +222,67 @@
         return s;
     }
 
+    /* ------------------------------------------------
+       DISPLAY EQUATIONS — one equation per line, like Gemini
+       A $$ ... $$ block (or one data-math from the clipboard) often
+       holds SEVERAL equations on separate lines. fixMathBody() joins
+       every newline into a space, which glued them into one long
+       formula ("x = ...t t = ..."). Here such a body is cut back into
+       its separate equations — unless it uses \\begin{..} or a \\\\
+       line break, in which case it really is one multi-line formula.
+       A line that continues the previous one (open brace, trailing or
+       leading operator) is joined to it instead of being split off.
+    ------------------------------------------------ */
+    function splitDisplayBody(body) {
+        const raw = String(body || "").replace(/\r/g, "").trim();
+        if (!raw) return [];
+        const keepTogether = /\\begin\s*\{/.test(raw) || /\\\\(?![A-Za-z])/.test(raw);
+        const lines = keepTogether ? [raw] : raw.split("\n");
+        const out = [];
+        let cur = "";
+        lines.forEach(function (l) {
+            l = l.trim();
+            if (!l) return;
+            if (cur) {
+                const unbalanced = (cur.match(/\{/g) || []).length > (cur.match(/\}/g) || []).length;
+                const contTail = /(?:[+\-=*\/(,]|\\(?:times|cdot|left|pm|mp))$/.test(cur);
+                const contHead = /^(?:[+\-=*\/)]|\\(?:times|cdot|right|pm|mp)(?![A-Za-z]))/.test(l);
+                if (unbalanced || contTail || contHead) { cur += " " + l; return; }
+                out.push(cur);
+            }
+            cur = l;
+        });
+        if (cur) out.push(cur);
+        return out.map(fixMathBody).filter(Boolean);
+    }
+
+    // Plain-text paste: a standalone  $$ ... $$  block (even one spread
+    // over several lines) becomes one "$$eq$$" line per equation, so each
+    // equation ends up as its own centred paragraph. A $$..$$ sitting
+    // inside a sentence is only tidied (newlines joined), not moved.
+    function normalizeDollarBlocks(text) {
+        if (!text || text.indexOf("$$") === -1) return text;
+        const NO_BLANK = "((?:(?!\\n[ \\t]*\\n)[\\s\\S])+?)";
+        return text.replace(new RegExp("\\$\\$" + NO_BLANK + "\\$\\$", "g"), function (m, body, offset, whole) {
+            const before = whole.slice(0, offset);
+            const after = whole.slice(offset + m.length);
+            const prefix = before.slice(before.lastIndexOf("\n") + 1);
+            const nl = after.indexOf("\n");
+            const suffix = nl === -1 ? after : after.slice(0, nl);
+            if (!(isBlank(prefix) && isBlank(suffix))) return "$$" + fixMathBody(body) + "$$";
+            const eqs = splitDisplayBody(body);
+            if (!eqs.length) return "";
+            return eqs.map(function (b) { return "$$" + b + "$$"; }).join("\n");
+        });
+    }
+
+    // A whole line that is only an equation: "$$...$$", or bare LaTeX
+    // such as "x = (v_0 \\cos\\theta_0)t" with no Hindi and no $.
+    function isStandaloneEquationLine(t) {
+        if (/^\$\$[^$]+\$\$$/.test(t)) return true;
+        return t.indexOf("$") === -1 && !containsDevanagari(t) && /\\[a-zA-Z]/.test(t) && isPureLatex(t);
+    }
+
     function normalizeMathDelimiters(text) {
         if (!text || text.indexOf("\\") === -1) return text;
         const NO_BLANK = "((?:(?!\\n[ \\t]*\\n)[\\s\\S])*?)";
@@ -355,7 +416,7 @@
     }
 
     function cleanPasteToParagraphs(text) {
-        const lines = normalizeMathDelimiters(text.replace(/\r\n/g, "\n")).split("\n");
+        const lines = normalizeDollarBlocks(normalizeMathDelimiters(text.replace(/\r\n/g, "\n"))).split("\n");
         const htmlParts = [];
         let listType = null; // "ul"/"ol" currently being collected, or null
         let listItems = []; // inline content (no <li> wrapper) collected so far
@@ -431,7 +492,17 @@
                 !isTableRow(trimmed) &&
                 !/^([-*]|\d+[.)])\s+/.test(trimmed)
             ) {
-                listItems[listItems.length - 1].html += "<br>" + inlineMarkdown(trimmed);
+                // An equation under a bullet stays inside that bullet but as its
+                // own centred display line ($$..$$ renders as a block), not
+                // glued onto the sentence with a <br>.
+                if (isStandaloneEquationLine(trimmed)) {
+                    const eq = /^\$\$/.test(trimmed) ? trimmed : "$$" + trimmed + "$$";
+                    listItems[listItems.length - 1].html += inlineMarkdown(eq);
+                } else {
+                    // after a display equation (already a block) no <br> is needed
+                    const afterEq = /\$\$$/.test(listItems[listItems.length - 1].html);
+                    listItems[listItems.length - 1].html += (afterEq ? "" : "<br>") + inlineMarkdown(trimmed);
+                }
                 i++;
                 continue;
             }
@@ -774,10 +845,43 @@
             return null;
         }
 
+        // A display equation is wrapped in private marker characters so the
+        // enclosing <p>/<div> can be cut around it: every display equation
+        // becomes its own paragraph instead of being glued into the text.
+        const MATH_OPEN = "\uE000", MATH_CLOSE = "\uE001";
+        function stripMathMarks(str) { return str.replace(/[\uE000\uE001]/g, ""); }
+        function tagsBalanced(h) {
+            return ["b", "i", "u", "em", "strong", "sub", "sup", "mark", "s", "strike", "del"].every(function (t) {
+                return (h.match(new RegExp("<" + t + ">", "gi")) || []).length === (h.match(new RegExp("</" + t + ">", "gi")) || []).length;
+            });
+        }
+        function splitAtMathBlocks(html) {
+            const re = /\uE000([\s\S]*?)\uE001/g;
+            const parts = [];
+            let last = 0, m;
+            while ((m = re.exec(html)) !== null) {
+                parts.push({ math: false, html: html.slice(last, m.index) });
+                parts.push({ math: true, html: m[1] });
+                last = re.lastIndex;
+            }
+            parts.push({ math: false, html: html.slice(last) });
+            if (!parts.every(function (p) { return p.math || tagsBalanced(p.html); })) return null;
+            return parts.map(function (p) {
+                const h = p.html.replace(/^(?:\s|<br\s*\/?>)+|(?:\s|<br\s*\/?>)+$/gi, "");
+                if (!h || isBlank(h.replace(/<br\s*\/?>/gi, ""))) return "";
+                return "<p>" + h + "</p>";
+            }).join("");
+        }
+
         function mathToken(tex, display) {
+            if (display) {
+                return splitDisplayBody(tex).map(function (b) {
+                    return MATH_OPEN + "$$" + escapeHtml(b) + "$$" + MATH_CLOSE;
+                }).join("");
+            }
             const body = fixMathBody(tex);
             if (!body) return "";
-            return (display ? "$$" : "$") + escapeHtml(body) + (display ? "$$" : "$");
+            return "$" + escapeHtml(body) + "$";
         }
 
         function cleanNode(node) {
@@ -816,14 +920,14 @@
 
             const inner = Array.from(node.childNodes).map(cleanNode).join("");
 
-            if (/^h[1-6]$/.test(tag)) return "<" + tag + ">" + inner.trim() + "</" + tag + ">";
+            if (/^h[1-6]$/.test(tag)) return "<" + tag + ">" + stripMathMarks(inner).trim() + "</" + tag + ">";
             if (tag === "b" || tag === "strong") return "<b>" + inner + "</b>";
             if (tag === "i" || tag === "em") return "<i>" + inner + "</i>";
             if (tag === "u") return "<u>" + inner + "</u>";
             if (tag === "ul") return "<ul>" + inner + "</ul>";
             if (tag === "ol") return "<ol>" + inner + "</ol>";
             if (tag === "li") {
-                let wrapped = applyInlineStyleWrap(node, inner).trim();
+                let wrapped = applyInlineStyleWrap(node, stripMathMarks(inner)).trim();
                 // Gemini wraps each line of an item in its own <p>
                 // ("question" / "उत्तर:"). Inside an item that is just a
                 // line break — turning it into <br> keeps the item's lines
@@ -839,8 +943,8 @@
             }
             if (tag === "table") return "<table>" + inner + "</table>";
             if (tag === "tr") return "<tr>" + inner + "</tr>";
-            if (tag === "td") return "<td>" + applyInlineStyleWrap(node, inner).trim() + "</td>";
-            if (tag === "th") return "<th>" + applyInlineStyleWrap(node, inner).trim() + "</th>";
+            if (tag === "td") return "<td>" + applyInlineStyleWrap(node, stripMathMarks(inner)).trim() + "</td>";
+            if (tag === "th") return "<th>" + applyInlineStyleWrap(node, stripMathMarks(inner)).trim() + "</th>";
             if (tag === "hr") return "<hr>";
             if (tag === "p" || tag === "div") {
                 const wrapped = applyInlineStyleWrap(node, inner).trim();
@@ -852,6 +956,9 @@
                 // keeping it, so spacing comes only from our CSS.
                 const noBreaks = wrapped.replace(/<br\s*\/?>/gi, "");
                 if (isBlank(noBreaks)) return "";
+                if (wrapped.indexOf(MATH_OPEN) !== -1) {
+                    return splitAtMathBlocks(wrapped) || "<p>" + stripMathMarks(wrapped) + "</p>";
+                }
                 return "<p>" + wrapped + "</p>";
             }
             if (tag === "br") return "<br>";
@@ -861,6 +968,8 @@
         }
 
         let out = Array.from(temp.childNodes).map(cleanNode).join("").trim();
+        // display equations that sit directly at the top level (no <p> around them)
+        out = out.replace(/\uE000([\s\S]*?)\uE001/g, "<p>$1</p>");
         // Whitespace sitting BETWEEN block tags ("</li> <li>") is layout
         // noise from the source app; under pre-wrap it would render as
         // extra blank lines between every list item / paragraph.
