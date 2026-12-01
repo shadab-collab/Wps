@@ -103,6 +103,10 @@
         if (/\\begin|\\\\|&/.test(latex)) return null;      // already multi-line / aligned
         var eq = topLevelIndices(latex, isRelationEquals);
         if (!eq.length) return null;
+        // "v_x = v_0 + a t,  x = x_0 + ..." : a comma between two separate
+        // equations — cutting at every "=" would tear them apart
+        var lastPos = latex.replace(/\s+$/, "").length - 1;
+        if (topLevelIndices(latex, function (c, i) { return c === "," && i < lastPos; }).length) return null;
         if (eq.length === 1 && level < 2) return null;
         var lhs = latex.slice(0, eq[0]).trim();
         var lines = [], total = 0;

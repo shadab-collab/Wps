@@ -272,7 +272,7 @@
             if (!(isBlank(prefix) && isBlank(suffix))) return "$$" + fixMathBody(body) + "$$";
             const eqs = splitDisplayBody(body);
             if (!eqs.length) return "";
-            return eqs.map(function (b) { return "$$" + b + "$$"; }).join("\n");
+            return eqs.map(function (b) { return "$$" + b + "$$"; }).join("\n" + prefix);
         });
     }
 
@@ -299,8 +299,12 @@
             // marker like "[2]" — it stays inline so nothing is left
             // hanging on a line by itself.
             const standalone = /^\s*$/.test(prefix) && /^\s*$/.test(suffix);
-            const b = fixMathBody(body);
-            return standalone ? "$$" + b + "$$" : "$" + b + "$";
+            if (!standalone) return "$" + fixMathBody(body) + "$";
+            // several equations inside one \[ ... \] block: one "$$eq$$" per
+            // line (same indentation, so a bullet/numbered item keeps them)
+            const eqs = splitDisplayBody(body);
+            if (!eqs.length) return "";
+            return eqs.map(function (b) { return "$$" + b + "$$"; }).join("\n" + prefix);
         });
 
         // inline: \( ... \)  /  \\( ... \\)
