@@ -92,7 +92,13 @@ function renderFormulas(html) {
         if (latex === null) return whole;
         const display = get("data-display") === "1";
         const wrapped = get("data-wrapped") === "1";
-        const cls = 'class="latex-formula"' + (display ? ' data-display="1"' : "") + (wrapped ? ' data-wrapped="1"' : "");
+        const eqwrap = get("data-eqwrap"); // "1"/"2": set out as an aligned "= ... = ..." chain
+        const cls = 'class="latex-formula"' + (display ? ' data-display="1"' : "") + (wrapped ? ' data-wrapped="1"' : "") + (eqwrap ? ' data-eqwrap="' + eqwrap + '"' : "");
+
+        if (eqwrap) {
+            const aligned = WPSMath.alignAtEquals(latex, eqwrap === "2" ? 2 : 1);
+            if (aligned) return "<span " + cls + ">" + renderOne(aligned, true) + "</span>";
+        }
 
         if (wrapped) {
             const chunks = WPSMath.splitLatexAtCommas(latex);

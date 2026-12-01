@@ -59,7 +59,70 @@
         return cleaned.length > 1 ? cleaned : null;
     }
 
+    // Indices of the characters in `latex` for which test(char, index, latex)
+    // is true, counting only those OUTSIDE any {...}, (...) or [...] group
+    // (so \frac{a=b}{c}, \text{...}, \left( ... \right) are never cut).
+    function topLevelIndices(latex, test) {
+        var idx = [], brace = 0, paren = 0;
+        for (var i = 0; i < latex.length; i++) {
+            var c = latex[i];
+            if (c === "\\") { i++; continue; }
+            if (c === "{") brace++;
+            else if (c === "}") brace = Math.max(0, brace - 1);
+            else if (c === "(" || c === "[") paren++;
+            else if (c === ")" || c === "]") paren = Math.max(0, paren - 1);
+            else if (brace === 0 && paren === 0 && test(c, i, latex)) idx.push(i);
+        }
+        return idx;
+    }
+
+    function isRelationEquals(c, i, s) {
+        if (c !== "=") return false;
+        var prev = s[i - 1], next = s[i + 1];
+        return !(prev && "<>!:=".indexOf(prev) !== -1) && next !== "=";
+    }
+
+    var OPERATOR_COMMAND_END = /\\(?:times|cdot|pm|mp|div|le|ge|leq|geq|neq|to|rightarrow|Rightarrow|approx|sim|cup|cap|left|ldots|cdots)\s*$/;
+    function isBinaryPlusMinus(c, i, s) {
+        if (c !== "+" && c !== "-") return false;
+        var before = s.slice(0, i).replace(/\s+$/, "");
+        if (!before) return false;
+        var p = before[before.length - 1];
+        if (!/[A-Za-z0-9})\]'!.]/.test(p)) return false;   // after an operand only
+        return !OPERATOR_COMMAND_END.test(before);
+    }
+
+    // A long equation chain, written the way it is set out in a proof:
+    //     lhs = first
+    //         = second
+    //         = third
+    // (the "=" signs line up under each other). level 2 additionally cuts
+    // each right-hand side at its top-level + / - when the chain alone is
+    // still too wide. Returns null when there is nothing to cut.
+    function alignAtEquals(latex, level) {
+        if (/\\begin|\\\\|&/.test(latex)) return null;      // already multi-line / aligned
+        var eq = topLevelIndices(latex, isRelationEquals);
+        if (!eq.length) return null;
+        if (eq.length === 1 && level < 2) return null;
+        var lhs = latex.slice(0, eq[0]).trim();
+        var lines = [], total = 0;
+        eq.forEach(function (pos, k) {
+            var end = k + 1 < eq.length ? eq[k + 1] : latex.length;
+            var chunk = latex.slice(pos + 1, end).trim();
+            var cuts = level >= 2 ? topLevelIndices(chunk, isBinaryPlusMinus) : [];
+            var pieces = [], start = 0;
+            cuts.forEach(function (ci) { pieces.push(chunk.slice(start, ci).trim()); start = ci; });
+            pieces.push(chunk.slice(start).trim());
+            lines.push((k === 0 ? lhs + " &= " : "&= ") + pieces[0]);
+            for (var j = 1; j < pieces.length; j++) lines.push("&\\quad{}" + pieces[j]);
+            total += pieces.length;
+        });
+        if (lines.length < 2) return null;
+        return "\\begin{aligned}" + lines.join(" \\\\ ") + "\\end{aligned}";
+    }
+
     return {
+        alignAtEquals: alignAtEquals,
         MACROS: MACROS,
         wrapBareDevanagari: wrapBareDevanagari,
         prepareLatex: prepareLatex,

@@ -874,6 +874,9 @@
         }
 
         function mathToken(tex, display) {
+            // an "inline" formula whose source spans several lines is really
+            // a block of separate equations (inline math is never multi-line)
+            if (!display && /\S\s*\n\s*\S/.test(tex)) display = true;
             if (display) {
                 return splitDisplayBody(tex).map(function (b) {
                     return MATH_OPEN + "$$" + escapeHtml(b) + "$$" + MATH_CLOSE;
@@ -1183,15 +1186,40 @@
     }
 
     function wrapOverflowingFormulas(page) {
+        // "data-wrap2" (not the older data-wrap-checked) so formulas of
+        // documents saved before the "= ... = ..." wrapping existed are
+        // looked at once more.
         const spans = Array.from(page.querySelectorAll(".latex-formula")).filter(
-            (sp) => sp.getAttribute("data-wrapped") !== "1" && sp.getAttribute("data-wrap-checked") !== "1"
+            (sp) => sp.getAttribute("data-wrapped") !== "1" && !sp.hasAttribute("data-eqwrap") && sp.getAttribute("data-wrap2") !== "1"
         );
         if (!spans.length) return;
         // read all measurements first (one layout), then write
         const tooWide = spans.filter(formulaOverflows);
-        spans.forEach((sp) => sp.setAttribute("data-wrap-checked", "1"));
+        spans.forEach((sp) => sp.setAttribute("data-wrap2", "1"));
         tooWide.forEach((sp) => {
             const latex = sp.getAttribute("data-latex") || "";
+
+            // 1) a chain "a = b = c = d" is set out like a proof: the first
+            //    line up to the first "=", every next line starting with "="
+            //    (and, only if that is still too wide, also cut at + / -).
+            const renderAligned = (level, tex) => {
+                sp.textContent = "";
+                safeKatexRender(tex, sp, true);
+                sp.setAttribute("data-eqwrap", String(level));
+            };
+            const a1 = window.WPSMath.alignAtEquals(latex, 1);
+            if (a1) {
+                renderAligned(1, a1);
+                if (sp.scrollWidth > sp.clientWidth + 1) {
+                    const a2 = window.WPSMath.alignAtEquals(latex, 2);
+                    if (a2 && a2 !== a1) renderAligned(2, a2);
+                }
+                return;
+            }
+            const a2only = window.WPSMath.alignAtEquals(latex, 2);
+            if (a2only) { renderAligned(2, a2only); return; }
+
+            // 2) otherwise (no "=" to cut at): the comma split for long sets
             const chunks = splitLatexAtCommas(latex);
             if (!chunks) return;
             sp.textContent = "";

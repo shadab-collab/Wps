@@ -578,6 +578,7 @@
             m.setAttribute("data-latex", f.getAttribute("data-latex") || "");
             if (f.getAttribute("data-display") === "1") m.setAttribute("data-display", "1");
             if (f.getAttribute("data-wrapped") === "1") m.setAttribute("data-wrapped", "1");
+            if (f.getAttribute("data-eqwrap")) m.setAttribute("data-eqwrap", f.getAttribute("data-eqwrap"));
             f.replaceWith(m);
         });
         clone.querySelectorAll(".no-print, .page-select-box, .fake-caret, .img-resize-handle").forEach((n) => n.remove());
