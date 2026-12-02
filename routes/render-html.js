@@ -127,7 +127,8 @@ function documentShell(bodyHtml, cssVars, extraCss) {
         "<style>" + styleCss() + "</style>\n" +
         "<style>" + BASE_CSS + (extraCss || "") + "</style>\n" +
         "<style>:root{" + (cssVars || "") + "}</style>\n" +
-        "</head>\n<body>\n" + bodyHtml + "\n</body>\n</html>"
+        "</head>\n<body>\n" + bodyHtml + "\n" +
+        "<script>(" + WPSMath.breakBeforeOperators.toString() + ")(document.body);</script>\n</body>\n</html>"
     );
 }
 

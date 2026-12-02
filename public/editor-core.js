@@ -1041,6 +1041,7 @@
                 displayMode: displayMode,
                 macros: window.WPSMath.MACROS
             });
+            window.WPSMath.breakBeforeOperators(target); // a wrapped line starts with "=" / an arrow, not ends with it
         } catch (e) {
             target.textContent = source;
         }

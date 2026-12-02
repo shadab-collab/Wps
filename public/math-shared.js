@@ -226,7 +226,31 @@
         return "\\begin{array}{l}" + parts.join(" \\\\[0.7em] ") + "\\end{array}";
     }
 
+    // KaTeX lets a long formula wrap AFTER an operator, so "=" or an arrow
+    // is left at the end of the previous line. Move each top-level relation /
+    // binary operator (=, \to, \rightarrow, +, ...) to the START of the next
+    // base, so a wrapped line begins with the operator. The space before the
+    // operator stays on the previous line, so an unwrapped formula looks the
+    // same as before. (Plain DOM only; it is also run inside the PDF page.)
+    function breakBeforeOperators(root) {
+        var htmls = root.querySelectorAll(".katex-html");
+        for (var h = 0; h < htmls.length; h++) {
+            var bases = [];
+            for (var c = htmls[h].firstElementChild; c; c = c.nextElementSibling) {
+                if (c.classList.contains("base")) bases.push(c);
+            }
+            for (var j = bases.length - 2; j >= 0; j--) {
+                var op = bases[j].lastElementChild;
+                if (op && (op.classList.contains("mrel") || op.classList.contains("mbin"))) {
+                    bases[j + 1].insertBefore(op, bases[j + 1].firstChild);
+                    if (!bases[j].firstElementChild && bases[j].parentNode) bases[j].parentNode.removeChild(bases[j]);
+                }
+            }
+        }
+    }
+
     return {
+        breakBeforeOperators: breakBeforeOperators,
         layoutDisplay: layoutDisplay,
         splitEquationList: splitEquationList,
         alignAtEquals: alignAtEquals,
