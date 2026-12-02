@@ -125,7 +125,110 @@
         return "\\begin{aligned}" + lines.join(" \\\\ ") + "\\end{aligned}";
     }
 
+    /* ------------------------------------------------
+       SEVERAL EQUATIONS GLUED INTO ONE FORMULA
+       Pasted notes (and documents saved earlier) often hold, in ONE
+       formula, what was several lines in the source:
+           x = (v_0\cos\theta_0)t t = \frac{x}{v_0\cos\theta_0}
+       Each new equation starts with its own variable right after the
+       previous one ends, with nothing joining them. This cuts such a
+       formula back into separate equations (see layoutDisplay).
+    ------------------------------------------------ */
+    var GREEK = "alpha|beta|gamma|delta|Delta|epsilon|eta|theta|Theta|kappa|lambda|mu|nu|pi|rho|sigma|tau|phi|varphi|omega|Omega";
+    var SCRIPT = "(?:\\s*_\\s*(?:\\{[^{}]*\\}|[A-Za-z0-9]))?(?:\\s*\\^\\s*(?:\\{[^{}]*\\}|[A-Za-z0-9]))?";
+    var BASE = "(?:\\\\(?:vec|bar|hat|dot|overline)\\s*(?:\\{[^{}]+\\}|[A-Za-z])|\\\\(?:" + GREEK + ")(?![A-Za-z])|[A-Z]{2,3}(?![A-Za-z])|[A-Za-z])";
+    // a variable that can start an equation: t, t_m, T_f, R^2, \vec{r}, a_c, SN, \Delta t, \tan\alpha
+    var SIMPLE_LHS = new RegExp("^(?:\\\\Delta\\s*)?(?:\\\\(?:sin|cos|tan|cot|sec|csc|ln|log)\\s*)?" + BASE + SCRIPT + "$");
+    // a plain product such as m, v_0, 2\pi\nu — never the end of a finished equation on its own
+    var MONOMIAL = new RegExp("^[0-9.]*\\s*(?:" + BASE + SCRIPT + "\\s*){1,3}$");
+    var MONOMIAL_SHORT = new RegExp("^[0-9.]*\\s*(?:" + BASE + SCRIPT + "\\s*){1,2}$");
+    var ENDS_WITH_FUNCTION = /\\(?:sin|cos|tan|cot|sec|csc|ln|log|lim|exp)\s*$/;
+    var LONE_FRACTION = /^\\(?:d?frac)\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}$/;
+
+    function isGlueBoundary(X, Y) {
+        if (!X || !Y) return false;
+        if (!/[A-Za-z0-9})\]'.]$/.test(X) || OPERATOR_COMMAND_END.test(X) || ENDS_WITH_FUNCTION.test(X)) return false;
+        if (!SIMPLE_LHS.test(Y)) return false;
+        if (MONOMIAL.test(X)) return Y.indexOf("_") !== -1 && !MONOMIAL_SHORT.test(X);   // 2\pi\nu R | a_c = ...  is cut; m | a = ... is not
+        if (topLevelIndices(X, isBinaryPlusMinus).length) return true;          // ... - g t_m | t_m = ...
+        if (/\\(?:times|cdot|div|sin|cos|tan|cot|sec|csc|ln|log)(?![A-Za-z])/.test(X)) return true;
+        if (/[)\]]\s*[A-Za-z0-9]+(?:\s*[_^]\s*(?:\{[^{}]*\}|[A-Za-z0-9]))*$/.test(X)) return true;   // (v_0\cos\theta_0)t | t = ...
+        if (LONE_FRACTION.test(X) && /\\(?:vec|bar)|_/.test(Y)) return true;    // \frac{d\vec r}{dt} | \vec v = ...
+        return false;
+    }
+
+    // position inside `seg` (the text between two "=") where a new equation starts, or -1
+    function findGlueCut(rawSeg) {
+        var lead = rawSeg.length - rawSeg.replace(/^\s+/, "").length;
+        var seg = rawSeg.trim();
+        var ws = topLevelIndices(seg, function (c) { return c === " " || c === "\n" || c === "\t"; });
+        for (var k = ws.length - 1; k >= 0; k--) {
+            var w = ws[k];
+            var X = seg.slice(0, w).replace(/\s+$/, "");
+            var rest = seg.slice(w);
+            var Y = rest.replace(/^\s+/, "");
+            if (isGlueBoundary(X, Y)) return lead + w + (rest.length - Y.length);
+        }
+        return -1;
+    }
+
+    function splitGlued(latex) {
+        var eq = topLevelIndices(latex, isRelationEquals);
+        if (eq.length < 2) return [latex];
+        var out = [], start = 0;
+        for (var k = 1; k < eq.length; k++) {
+            var segStart = eq[k - 1] + 1;
+            var cut = findGlueCut(latex.slice(segStart, eq[k]));
+            if (cut >= 0) {
+                out.push(latex.slice(start, segStart + cut).trim());
+                start = segStart + cut;
+            }
+        }
+        out.push(latex.slice(start).trim());
+        return out.filter(Boolean);
+    }
+
+    function trimSpacing(s) {
+        return s.replace(/^(?:\s|\\(?:quad|qquad|;|,|:|!))+/, "").replace(/(?:\s|\\(?:quad|qquad|;|,|:|!))+$/, "").trim();
+    }
+
+    // "v_x = ..., x = ..." : a list of equations separated by top-level commas
+    function splitCommaEquations(latex) {
+        var commas = topLevelIndices(latex, function (c) { return c === ","; });
+        if (!commas.length) return [latex];
+        var pieces = [], start = 0;
+        commas.forEach(function (ci) { pieces.push(latex.slice(start, ci)); start = ci + 1; });
+        pieces.push(latex.slice(start));
+        pieces = pieces.map(trimSpacing).filter(Boolean);
+        var withEq = pieces.filter(function (p) { return topLevelIndices(p, isRelationEquals).length > 0; }).length;
+        return withEq >= 2 && withEq === pieces.length ? pieces : [latex];
+    }
+
+    function splitEquationList(latex) {
+        var out = [];
+        splitCommaEquations(latex).forEach(function (p) {
+            splitGlued(p).forEach(function (e) { out.push(e); });
+        });
+        return out;
+    }
+
+    // The way a display formula is laid out:
+    //  - every separate equation on its own line (left edge),
+    //  - an equation with several "=" set out line by line, "=" under "=",
+    //  - level 2 (only when still too wide) also cuts at + / -.
+    // Returns `latex` itself, unchanged, when there is nothing to lay out.
+    function layoutDisplay(latex, level) {
+        var src = String(latex == null ? "" : latex).trim();
+        if (!src || /\\begin|\\\\|&/.test(src)) return latex;
+        var eqs = splitEquationList(src);
+        var parts = eqs.map(function (e) { return alignAtEquals(e, level || 1) || e; });
+        if (parts.length === 1) return parts[0] === src ? latex : parts[0];
+        return "\\begin{array}{l}" + parts.join(" \\\\[0.7em] ") + "\\end{array}";
+    }
+
     return {
+        layoutDisplay: layoutDisplay,
+        splitEquationList: splitEquationList,
         alignAtEquals: alignAtEquals,
         MACROS: MACROS,
         wrapBareDevanagari: wrapBareDevanagari,

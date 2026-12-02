@@ -96,8 +96,10 @@ function renderFormulas(html) {
         const cls = 'class="latex-formula"' + (display ? ' data-display="1"' : "") + (wrapped ? ' data-wrapped="1"' : "") + (eqwrap ? ' data-eqwrap="' + eqwrap + '"' : "");
 
         if (eqwrap) {
-            const aligned = WPSMath.alignAtEquals(latex, eqwrap === "2" ? 2 : 1);
-            if (aligned) return "<span " + cls + ">" + renderOne(aligned, true) + "</span>";
+            // same layout the editor used: separate equations on their own lines,
+            // a chain "a = b = c" set out with "=" under "=" (level 2 also cuts at + / -)
+            const laid = WPSMath.layoutDisplay(latex, eqwrap === "2" ? 2 : 1);
+            if (laid !== latex) return "<span " + cls + ">" + renderOne(laid, true) + "</span>";
         }
 
         if (wrapped) {

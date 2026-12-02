@@ -1105,9 +1105,26 @@
         span.className = "latex-formula";
         span.setAttribute("data-latex", latex);
         if (display) span.setAttribute("data-display", "1");
-        safeKatexRender(latex, span, !!display);
+        renderFormulaLaidOut(span, latex, !!display);
         attachEditToggle(span);
         return span;
+    }
+
+    // Renders a formula the way it should be laid out: separate equations
+    // each on their own line, a chain "a = b = c" set out line by line with
+    // "=" under "=" (WPSMath.layoutDisplay). A formula with nothing to lay
+    // out renders exactly as before. data-fx marks "layout already applied".
+    function renderFormulaLaidOut(span, latex, display, level) {
+        span.textContent = "";
+        const laid = window.WPSMath.layoutDisplay(latex, level || 1);
+        if (laid !== latex) {
+            safeKatexRender(laid, span, true);
+            span.setAttribute("data-eqwrap", String(level || 1));
+        } else {
+            safeKatexRender(latex, span, !!display);
+            span.removeAttribute("data-eqwrap");
+        }
+        span.setAttribute("data-fx", "3");
     }
 
     // A line that starts with an option / item label — "(a)", "(iii)",
@@ -1179,7 +1196,7 @@
     const splitLatexAtCommas = window.WPSMath.splitLatexAtCommas;
 
     function formulaOverflows(span) {
-        if (span.getAttribute("data-display") === "1") {
+        if (span.getAttribute("data-display") === "1" || span.hasAttribute("data-eqwrap")) {
             return span.scrollWidth > span.clientWidth + 1;
         }
         const host = span.closest("p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, div");
@@ -1190,40 +1207,34 @@
     }
 
     function wrapOverflowingFormulas(page) {
-        // "data-wrap2" (not the older data-wrap-checked) so formulas of
-        // documents saved before the "= ... = ..." wrapping existed are
-        // looked at once more.
-        const spans = Array.from(page.querySelectorAll(".latex-formula")).filter(
-            (sp) => sp.getAttribute("data-wrapped") !== "1" && !sp.hasAttribute("data-eqwrap") && sp.getAttribute("data-wrap2") !== "1"
-        );
+        const all = Array.from(page.querySelectorAll(".latex-formula"));
+        if (!all.length) return;
+
+        // Stage 1 — lay every formula out (once per formula; "data-fx").
+        // This is also what repairs formulas saved earlier, in which several
+        // equations were glued together into one.
+        all.forEach((sp) => {
+            if (sp.getAttribute("data-fx") === "3" || sp.getAttribute("data-wrapped") === "1") return;
+            const latex = sp.getAttribute("data-latex") || "";
+            renderFormulaLaidOut(sp, latex, sp.getAttribute("data-display") === "1");
+            sp.removeAttribute("data-wrap2");   // measure again after a new layout
+        });
+
+        // Stage 2 — what is still wider than its column: first cut the
+        // right-hand sides at + / - (level 2), else split a long list at
+        // its commas. Measure everything first (one layout), then write.
+        const spans = all.filter((sp) => sp.getAttribute("data-wrapped") !== "1" && sp.getAttribute("data-wrap2") !== "1");
         if (!spans.length) return;
-        // read all measurements first (one layout), then write
         const tooWide = spans.filter(formulaOverflows);
         spans.forEach((sp) => sp.setAttribute("data-wrap2", "1"));
         tooWide.forEach((sp) => {
             const latex = sp.getAttribute("data-latex") || "";
-
-            // 1) a chain "a = b = c = d" is set out like a proof: the first
-            //    line up to the first "=", every next line starting with "="
-            //    (and, only if that is still too wide, also cut at + / -).
-            const renderAligned = (level, tex) => {
-                sp.textContent = "";
-                safeKatexRender(tex, sp, true);
-                sp.setAttribute("data-eqwrap", String(level));
-            };
-            const a1 = window.WPSMath.alignAtEquals(latex, 1);
-            if (a1) {
-                renderAligned(1, a1);
-                if (sp.scrollWidth > sp.clientWidth + 1) {
-                    const a2 = window.WPSMath.alignAtEquals(latex, 2);
-                    if (a2 && a2 !== a1) renderAligned(2, a2);
-                }
+            const level1 = window.WPSMath.layoutDisplay(latex, 1);
+            const level2 = window.WPSMath.layoutDisplay(latex, 2);
+            if (level2 !== level1) {
+                renderFormulaLaidOut(sp, latex, sp.getAttribute("data-display") === "1", 2);
                 return;
             }
-            const a2only = window.WPSMath.alignAtEquals(latex, 2);
-            if (a2only) { renderAligned(2, a2only); return; }
-
-            // 2) otherwise (no "=" to cut at): the comma split for long sets
             const chunks = splitLatexAtCommas(latex);
             if (!chunks) return;
             sp.textContent = "";
