@@ -634,8 +634,8 @@ Toolbar
 .latex-formula[data-display="1"] {
     display: block;
     text-align: left;
-    margin: 7px 0;
-    padding: 2px 0;
+    margin: 10px 0;
+    padding: 3px 0;
 }
 
 /* formulas a little larger than body text, like the AI chat apps */
@@ -1005,8 +1005,8 @@ Toolbar
 .latex-formula[data-eqwrap] {
     display: block;
     text-align: left;
-    margin: 7px 0;
-    padding: 2px 0;
+    margin: 10px 0;
+    padding: 3px 0;
 }
 .latex-formula[data-eqwrap] .katex {
     font-size: 1.08em !important;
@@ -1020,4 +1020,50 @@ Toolbar
 .latex-formula[data-eqwrap] .katex-display > .katex,
 .latex-formula[data-eqwrap] .katex-display > .katex > .katex-html {
     text-align: left !important;
+}
+
+/* ---- merge documents picker (landing screen) ---- */
+.merge-hint {
+    margin: 0;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: #666;
+    background: #fafafa;
+    border-bottom: 1px solid #eee;
+}
+.merge-item.picked {
+    background: #e8f2ff;
+}
+.merge-badge {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    background: #fff;
+}
+.merge-item.picked .merge-badge {
+    background: #2e86de;
+    border-color: #2e86de;
+    color: #fff;
+}
+.merge-actions {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    gap: 8px;
+    padding: 10px;
+    background: #fff;
+    border-top: 1px solid #eee;
+}
+.merge-actions input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
 }

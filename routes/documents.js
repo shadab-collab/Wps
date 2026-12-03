@@ -22,6 +22,40 @@ router.get("/", async (req, res) => {
     }
 });
 
+// Merge several documents into ONE new document. Body:
+//   { ids: [id1, id2, ...]   (the order given is the order in the result),
+//     title: "optional name" }
+// The saved content of a document is the HTML of all its page wrappers, so
+// joining the contents puts the documents one after another, each starting
+// on a fresh page. The originals are never changed or deleted; the result is
+// a brand-new document (formatting settings are taken from the first one).
+router.post("/merge", async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body.ids) ? req.body.ids.map(String) : [];
+        if (ids.length < 2) return res.status(400).json({ error: "मर्ज के लिए कम से कम 2 दस्तावेज़ चुनें" });
+        if (ids.length > 40) return res.status(400).json({ error: "एक बार में 40 से ज़्यादा दस्तावेज़ मर्ज नहीं हो सकते" });
+        const found = await Document.find({ _id: { $in: ids } });
+        const byId = new Map(found.map((d) => [String(d._id), d]));
+        const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+        if (ordered.length !== ids.length) return res.status(404).json({ error: "कोई दस्तावेज़ नहीं मिला" });
+
+        const content = ordered.map((d) => d.content || "").join("");
+        if (content.length > 14 * 1024 * 1024) {
+            return res.status(413).json({ error: "मर्ज किया हुआ दस्तावेज़ बहुत बड़ा हो जाएगा" });
+        }
+        const title = (req.body.title && String(req.body.title).trim()) ||
+            ordered.map((d) => d.title || "बिना नाम").join(" + ");
+        const merged = await Document.create({
+            title: title,
+            content: content,
+            settings: ordered[0].settings || {}
+        });
+        res.status(201).json(merged);
+    } catch (err) {
+        res.status(500).json({ error: "मर्ज करने में समस्या" });
+    }
+});
+
 // Get one full document (with content) by id.
 router.get("/:id", async (req, res) => {
     try {

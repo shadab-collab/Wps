@@ -359,6 +359,110 @@
         }
     };
 
+    /* ------------------------------------------------
+       MERGE DOCUMENTS — pick two or more saved documents (tap them in
+       the order they should follow each other; the order number shows
+       on each), give the result a name, and a NEW document is created
+       with all of them one after another, each starting on a fresh
+       page. The originals stay exactly as they were.
+    ------------------------------------------------ */
+    let mergeDocs = [];
+    let mergePick = [];
+
+    function escapeText(s) {
+        return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function renderMergePanel() {
+        const listEl = document.getElementById("landing-saved-list");
+        if (!listEl) return;
+        const keptTitle = document.getElementById("merge-title-input");
+        const titleValue = keptTitle ? keptTitle.value : "";
+        listEl.innerHTML =
+            '<p class="merge-hint">जिस क्रम में जोड़ना है, उसी क्रम में दस्तावेज़ों पर टैप कीजिए — हर एक पर क्रम-संख्या दिखेगी। फिर \u201cमर्ज करें\u201d दबाइए।</p>' +
+            mergeDocs
+                .map((d) => {
+                    const idx = mergePick.indexOf(d._id);
+                    return (
+                        '<div class="landing-doc-item merge-item' + (idx >= 0 ? " picked" : "") + '" onclick="toggleMergePick(\'' + d._id + '\')">' +
+                        '<span class="merge-badge">' + (idx >= 0 ? idx + 1 : "") + "</span>" +
+                        '<span class="landing-doc-title">' + escapeText(d.title || "बिना नाम") + "</span>" +
+                        "</div>"
+                    );
+                })
+                .join("") +
+            '<div class="merge-actions">' +
+            '<input id="merge-title-input" type="text" placeholder="नए दस्तावेज़ का नाम (खाली छोड़ें तो अपने आप बनेगा)" value="' + escapeText(titleValue) + '">' +
+            '<button class="btn btn-success" onclick="confirmMergeDocs()">🔗 मर्ज करें (' + mergePick.length + ")</button>" +
+            "</div>";
+    }
+
+    window.showMergeDocsPanel = async function () {
+        const newForm = document.getElementById("landing-new-form");
+        const listEl = document.getElementById("landing-saved-list");
+        if (newForm) newForm.style.display = "none";
+        if (!listEl) return;
+        listEl.style.display = "block";
+        listEl.innerHTML = "लोड हो रहा है...";
+        try {
+            mergeDocs = await apiListDocuments(false);
+            mergePick = [];
+            if (mergeDocs.length < 2) {
+                listEl.innerHTML = "<p>मर्ज करने के लिए कम से कम 2 सेव्ड दस्तावेज़ चाहिए।</p>";
+                return;
+            }
+            renderMergePanel();
+        } catch (e) {
+            listEl.innerHTML = "<p>सूची लाने में समस्या हुई।</p>";
+        }
+    };
+
+    // From the toolbar: save what is open first (so the merge uses the
+    // latest text), then show the same picker on the landing screen.
+    window.openMergeFromToolbar = async function () {
+        if (currentDocId) await saveDocument(true);
+        const landing = landingScreen();
+        if (landing) landing.style.display = "flex";
+        window.showMergeDocsPanel();
+    };
+
+    window.toggleMergePick = function (id) {
+        const i = mergePick.indexOf(id);
+        if (i >= 0) mergePick.splice(i, 1);
+        else mergePick.push(id);
+        renderMergePanel();
+    };
+
+    window.confirmMergeDocs = async function () {
+        if (mergePick.length < 2) {
+            alert("कम से कम 2 दस्तावेज़ चुनिए");
+            return;
+        }
+        const titleEl = document.getElementById("merge-title-input");
+        const title = titleEl ? titleEl.value.trim() : "";
+        const listEl = document.getElementById("landing-saved-list");
+        if (listEl) listEl.innerHTML = "मर्ज हो रहा है...";
+        try {
+            const res = await fetch(API_BASE + "/merge", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ids: mergePick, title: title })
+            });
+            if (!res.ok) {
+                let msg = "मर्ज नहीं हो पाया";
+                try { msg = (await res.json()).error || msg; } catch (e) { /* keep default */ }
+                throw new Error(msg);
+            }
+            const merged = await res.json();
+            await refreshDocList();
+            await loadDocument(merged._id);
+            if (landingScreen()) landingScreen().style.display = "none";
+        } catch (e) {
+            alert(e.message || "मर्ज नहीं हो पाया");
+            window.showMergeDocsPanel();
+        }
+    };
+
     window.confirmNewDocFromLanding = function () {
         const input = document.getElementById("landing-title-input");
         const name = input ? input.value.trim() : "";

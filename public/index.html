@@ -38,6 +38,7 @@
         <button class="btn btn-success" onclick="showNewDocPrompt()">🆕 नया दस्तावेज़</button>
         <button class="btn" onclick="showSavedDocsList()">📂 सेव्ड दस्तावेज़ खोलें</button>
         <button class="btn" onclick="showArchivedDocsList()" title="जिनका अभी काम नहीं है लेकिन भविष्य में काम पड़ सकता है">🗄️ आर्काइव</button>
+        <button class="btn" onclick="showMergeDocsPanel()" title="दो या ज़्यादा सेव्ड दस्तावेज़ों को जोड़कर एक नया दस्तावेज़ बनाएँ">🔗 दस्तावेज़ मर्ज करें</button>
     </div>
 
     <div id="landing-new-form" style="display:none;">
@@ -141,6 +142,7 @@
         <input id="doc-title-input" type="text" placeholder="दस्तावेज़ का नाम" style="width:140px;">
         <select id="doc-select" onchange="docOpenSelected()"></select>
         <button class="btn" onclick="docNew()">🆕 नया</button>
+        <button class="btn" onclick="openMergeFromToolbar()" title="दो या ज़्यादा सेव्ड दस्तावेज़ों को जोड़कर एक नया दस्तावेज़ बनाएँ">🔗 मर्ज</button>
         <span id="save-status" style="font-size:11px;color:#888;"></span>
     </div>
 

@@ -122,7 +122,7 @@
             total += pieces.length;
         });
         if (lines.length < 2) return null;
-        return "\\begin{aligned}" + lines.join(" \\\\ ") + "\\end{aligned}";
+        return "\\begin{aligned}" + lines.join(" \\\\[0.9em] ") + "\\end{aligned}";
     }
 
     /* ------------------------------------------------
@@ -223,7 +223,7 @@
         var eqs = splitEquationList(src);
         var parts = eqs.map(function (e) { return alignAtEquals(e, level || 1) || e; });
         if (parts.length === 1) return parts[0] === src ? latex : parts[0];
-        return "\\begin{array}{l}" + parts.join(" \\\\[0.7em] ") + "\\end{array}";
+        return "\\begin{array}{l}" + parts.join(" \\\\[1.3em] ") + "\\end{array}";
     }
 
     // KaTeX lets a long formula wrap AFTER an operator, so "=" or an arrow
