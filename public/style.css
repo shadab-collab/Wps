@@ -1067,3 +1067,12 @@ Toolbar
     border: 1px solid var(--border);
     border-radius: 4px;
 }
+
+/* Breathing room around tall formulas (fractions) that sit in a line of
+   text or in a numbered list: every formula "base" gets a little space above
+   and below, so the denominator of one line no longer touches the
+   numerator of the next one. */
+.latex-formula .katex-html > .base {
+    margin-top: 0.25em;
+    margin-bottom: 0.25em;
+}
