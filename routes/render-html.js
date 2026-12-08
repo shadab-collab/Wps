@@ -61,7 +61,20 @@ function decodeAttr(v) {
         .replace(/&amp;/g, "&");
 }
 
+// the same formula is often used again and again (a worksheet's "= ?", a
+// repeated fraction): render each distinct one only once
+const renderCache = new Map();
 function renderOne(latex, display) {
+    const key = (display ? "D" : "I") + latex;
+    const hit = renderCache.get(key);
+    if (hit !== undefined) return hit;
+    const html = renderOneUncached(latex, display);
+    if (renderCache.size > 4000) renderCache.clear();
+    renderCache.set(key, html);
+    return html;
+}
+
+function renderOneUncached(latex, display) {
     try {
         return katex.renderToString(WPSMath.prepareLatex(latex), {
             throwOnError: false,
@@ -147,7 +160,12 @@ const LAUNCH_ARGS = [
     "--disable-dev-shm-usage",
     "--disable-gpu",
     "--disable-extensions",
-    "--font-render-hinting=none"
+    "--font-render-hinting=none",
+    "--no-zygote",                          // one process less (memory)
+    "--disable-background-networking",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-software-rasterizer"
 ];
 
 module.exports = { renderFormulas, documentShell, exclusive, LAUNCH_ARGS };

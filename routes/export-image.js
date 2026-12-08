@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
-const puppeteer = require("puppeteer-core");
-const { renderFormulas, documentShell, exclusive, LAUNCH_ARGS } = require("./render-html");
+const { renderFormulas, documentShell, exclusive } = require("./render-html");
+const { withPage, loadHtml } = require("./browser-pool");
 
 router.post("/", async (req, res) => {
     const { pageHtml, cssVars } = req.body || {};
@@ -15,30 +15,17 @@ router.post("/", async (req, res) => {
                 '<div class="page-wrapper">\n    <div class="page" id="export-page">' + renderFormulas(pageHtml) + "</div>\n</div>",
                 cssVars
             );
-
-            let browser;
-            try {
-                browser = await puppeteer.launch({
-                    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-                    headless: "new",
-                    args: LAUNCH_ARGS,
-                    timeout: 60000,
-                    defaultViewport: { width: 850, height: 1200, deviceScaleFactor: 1.5 } // lighter than before — still sharp, less resource-heavy
-                });
-                const page = await browser.newPage();
+            return withPage(async (page) => {
                 page.setDefaultTimeout(90000);
-                await page.setRequestInterception(true);
-                page.on("request", (r) => (/^(data:|about:)/.test(r.url()) ? r.continue() : r.abort()));
-
-                await page.setContent(fullHtml, { waitUntil: "load", timeout: 90000 });
+                // lighter than before — still sharp, less resource-heavy
+                await page.setViewport({ width: 850, height: 1200, deviceScaleFactor: 1.5 });
+                await loadHtml(page, fullHtml, 90000);
                 await page.evaluate("document.fonts.ready");
 
                 const el = await page.$("#export-page");
-                if (!el) throw new Error("export-page element not found after setContent");
-                return await el.screenshot({ type: "png", captureBeyondViewport: true });
-            } finally {
-                if (browser) await browser.close().catch(() => {});
-            }
+                if (!el) throw new Error("export-page element not found after load");
+                return el.screenshot({ type: "png", captureBeyondViewport: true });
+            });
         });
 
         res.set({

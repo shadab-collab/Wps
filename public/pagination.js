@@ -570,24 +570,51 @@
     // formula is sent as an EMPTY marker carrying only its LaTeX source and
     // the server renders it (routes/render-html.js). Editor-only UI (panels,
     // carets, selection outlines) is left out too.
+    // Written straight from the live DOM — nothing is cloned. (Cloning a whole
+    // document first copied hundreds of thousands of KaTeX nodes, which is what
+    // froze the phone on long documents.) A formula is written as a marker
+    // without ever looking inside it.
+    const VOID_TAGS = { br: 1, img: 1, hr: 1, wbr: 1, input: 1, col: 1, source: 1, meta: 1, link: 1 };
+    const SKIP_IN_EXPORT = ".no-print, .page-select-box, .fake-caret, .img-resize-handle";
+    function escText(str) { return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+    function escAttr(str) { return escText(str).replace(/"/g, "&quot;"); }
+
+    function exportNode(node, out) {
+        if (node.nodeType === 3) { out.push(escText(node.nodeValue)); return; }
+        if (node.nodeType !== 1) return;
+        if (node.matches(SKIP_IN_EXPORT)) return;
+
+        if (node.classList.contains("latex-formula")) {
+            let marker = '<span class="latex-formula" data-latex="' + escAttr(node.getAttribute("data-latex") || "") + '"';
+            if (node.getAttribute("data-display") === "1") marker += ' data-display="1"';
+            if (node.getAttribute("data-wrapped") === "1") marker += ' data-wrapped="1"';
+            if (node.getAttribute("data-eqwrap")) marker += ' data-eqwrap="' + escAttr(node.getAttribute("data-eqwrap")) + '"';
+            out.push(marker + "></span>");
+            return;
+        }
+
+        const tag = node.localName;
+        const isPage = node.classList.contains("page");
+        let attrs = "";
+        for (let i = 0; i < node.attributes.length; i++) {
+            const at = node.attributes[i];
+            if (isPage && (at.name === "contenteditable" || at.name === "spellcheck")) continue;
+            let val = at.value;
+            if (at.name === "class" && val.indexOf("img-selected") !== -1) {
+                val = val.replace(/\bimg-selected\b/g, "").replace(/\s+/g, " ").trim();
+            }
+            attrs += " " + at.name + '="' + escAttr(val) + '"';
+        }
+        out.push("<" + tag + attrs + ">");
+        if (VOID_TAGS[tag]) return;
+        for (let c = node.firstChild; c; c = c.nextSibling) exportNode(c, out);
+        out.push("</" + tag + ">");
+    }
+
     function buildExportHtml(root) {
-        const clone = root.cloneNode(true);
-        clone.querySelectorAll(".latex-formula").forEach((f) => {
-            const m = document.createElement("span");
-            m.className = "latex-formula";
-            m.setAttribute("data-latex", f.getAttribute("data-latex") || "");
-            if (f.getAttribute("data-display") === "1") m.setAttribute("data-display", "1");
-            if (f.getAttribute("data-wrapped") === "1") m.setAttribute("data-wrapped", "1");
-            if (f.getAttribute("data-eqwrap")) m.setAttribute("data-eqwrap", f.getAttribute("data-eqwrap"));
-            f.replaceWith(m);
-        });
-        clone.querySelectorAll(".no-print, .page-select-box, .fake-caret, .img-resize-handle").forEach((n) => n.remove());
-        clone.querySelectorAll(".img-selected").forEach((n) => n.classList.remove("img-selected"));
-        clone.querySelectorAll(".page").forEach((pg) => {
-            pg.removeAttribute("contenteditable");
-            pg.removeAttribute("spellcheck");
-        });
-        return clone.innerHTML;
+        const out = [];
+        for (let c = root.firstChild; c; c = c.nextSibling) exportNode(c, out);
+        return out.join("");
     }
 
     // A small floating status line so a long export never looks frozen.
@@ -615,9 +642,12 @@
             const body = JSON.stringify({ html: buildExportHtml(container), cssVars });
 
             exporting = true;
-            showExportStatus("⏳ PDF बन रही है… " + pageCount + " पेज, कृपया रुकें (कुछ सेकंड से 1-2 मिनट)");
+            const startedAt = Date.now();
+            const tick = () => showExportStatus("⏳ PDF बन रही है… " + pageCount + " पेज · " + Math.round((Date.now() - startedAt) / 1000) + " सेकंड बीते (कृपया रुकें)");
+            tick();
+            const ticker = setInterval(tick, 1000);
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 240000);
+            const timer = setTimeout(() => ctrl.abort(), 300000);
 
             fetch("/api/export-pdf", {
                 method: "POST",
@@ -657,6 +687,7 @@
                 })
                 .finally(() => {
                     clearTimeout(timer);
+                    clearInterval(ticker);
                     exporting = false;
                 });
         });

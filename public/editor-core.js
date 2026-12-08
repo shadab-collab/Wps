@@ -1039,7 +1039,8 @@
             window.katex.render(window.WPSMath.prepareLatex(source), target, {
                 throwOnError: false,
                 displayMode: displayMode,
-                macros: window.WPSMath.MACROS
+                macros: window.WPSMath.MACROS,
+                output: "html" // the hidden MathML copy only doubled the number of DOM nodes
             });
             window.WPSMath.breakBeforeOperators(target); // a wrapped line starts with "=" / an arrow, not ends with it
         } catch (e) {
