@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { renderFormulas, documentShell, exclusive } = require("./render-html");
 const { withPage, loadHtml } = require("./browser-pool");
+const { embeddedFontCss } = require("./fonts");
 
 router.post("/", async (req, res) => {
     const { pageHtml, cssVars } = req.body || {};
@@ -13,7 +14,8 @@ router.post("/", async (req, res) => {
         const buffer = await exclusive(async () => {
             const fullHtml = documentShell(
                 '<div class="page-wrapper">\n    <div class="page" id="export-page">' + renderFormulas(pageHtml) + "</div>\n</div>",
-                cssVars
+                cssVars,
+                await embeddedFontCss(cssVars)
             );
             return withPage(async (page) => {
                 page.setDefaultTimeout(90000);

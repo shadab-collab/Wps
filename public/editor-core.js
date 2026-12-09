@@ -97,6 +97,7 @@
         const appliedToSelection = applyFontSizeToSelection(val);
         if (!appliedToSelection) {
             document.documentElement.style.setProperty("--font-size", val + "pt");
+            if (window.WPSEditor.scheduleAutoSave) window.WPSEditor.scheduleAutoSave();
         }
         window.WPSEditor.scheduleRepagination();
     };
@@ -105,6 +106,7 @@
         const val = document.getElementById("line-height-input").value;
         document.documentElement.style.setProperty("--line-height", val);
         window.WPSEditor.scheduleRepagination();
+        if (window.WPSEditor.scheduleAutoSave) window.WPSEditor.scheduleAutoSave();
     };
 
     window.updateMargins = function () {
@@ -121,6 +123,7 @@
             if (input) document.documentElement.style.setProperty(map[id], input.value + "mm");
         });
         window.WPSEditor.scheduleRepagination();
+        if (window.WPSEditor.scheduleAutoSave) window.WPSEditor.scheduleAutoSave();
     };
 
     /* ==================================================
@@ -1139,6 +1142,7 @@
         const host = el.tagName;
         const label = LABEL_PREFIX_RE.exec(raw);
         el.textContent = "";
+        if (appendItemList(el, raw)) return;
         if (label) {
             el.appendChild(document.createTextNode(label[1]));
             el.appendChild(makeFormulaSpan(label[2], false));
@@ -1216,7 +1220,7 @@
         // This is also what repairs formulas saved earlier, in which several
         // equations were glued together into one.
         all.forEach((sp) => {
-            if (sp.getAttribute("data-fx") === "3" || sp.getAttribute("data-wrapped") === "1") return;
+            if (sp.getAttribute("data-fx") === "3" || sp.hasAttribute("data-wrapped")) return;
             const latex = sp.getAttribute("data-latex") || "";
             renderFormulaLaidOut(sp, latex, sp.getAttribute("data-display") === "1");
             sp.removeAttribute("data-wrap2");   // measure again after a new layout
@@ -1225,7 +1229,7 @@
         // Stage 2 — what is still wider than its column: first cut the
         // right-hand sides at + / - (level 2), else split a long list at
         // its commas. Measure everything first (one layout), then write.
-        const spans = all.filter((sp) => sp.getAttribute("data-wrapped") !== "1" && sp.getAttribute("data-wrap2") !== "1");
+        const spans = all.filter((sp) => !sp.hasAttribute("data-wrapped") && sp.getAttribute("data-wrap2") !== "1");
         if (!spans.length) return;
         const tooWide = spans.filter(formulaOverflows);
         spans.forEach((sp) => sp.setAttribute("data-wrap2", "1"));
@@ -1237,7 +1241,12 @@
                 renderFormulaLaidOut(sp, latex, sp.getAttribute("data-display") === "1", 2);
                 return;
             }
-            const chunks = splitLatexAtCommas(latex);
+            let chunks = splitLatexAtCommas(latex);
+            let how = "1";
+            if (!chunks) {            // no comma either: cut at the spaces between pieces
+                chunks = window.WPSMath.splitTokens(latex);
+                how = "2";
+            }
             if (!chunks) return;
             sp.textContent = "";
             chunks.forEach((chunk, i) => {
@@ -1245,14 +1254,42 @@
                 part.className = "lf-part";
                 safeKatexRender(chunk, part, false);
                 sp.appendChild(part);
-                if (i < chunks.length - 1) sp.appendChild(document.createElement("wbr"));
+                if (i < chunks.length - 1) {
+                    if (how === "2") sp.appendChild(document.createTextNode(" "));
+                    else sp.appendChild(document.createElement("wbr"));
+                }
             });
-            sp.setAttribute("data-wrapped", "1");
+            sp.setAttribute("data-wrapped", how);
         });
     }
 
     function appendMathSpan(frag, latex) {
+        if (appendItemList(frag, latex)) return;
         frag.appendChild(makeFormulaSpan(latex, false));
+    }
+
+    // "1. \\frac{9}{5} (1\\frac{4}{5}) | 2. \\frac{4}{7} | ..." : a line of
+    // items separated by " | ". Each item (and each space-separated piece
+    // of it) becomes its own small inline formula, with real spaces
+    // between, so the line wraps inside the column like normal text.
+    function appendItemList(parent, raw) {
+        const segs = window.WPSMath.splitAtPipes(raw);
+        if (!segs) return false;
+        segs.forEach((seg, i) => {
+            if (i) parent.appendChild(document.createTextNode(" | "));
+            let rest = seg;
+            const label = LABEL_PREFIX_RE.exec(seg);
+            if (label) {
+                parent.appendChild(document.createTextNode(label[1]));
+                rest = label[2];
+            }
+            const tokens = window.WPSMath.splitTokens(rest) || [rest];
+            tokens.forEach((tok, j) => {
+                if (j) parent.appendChild(document.createTextNode(" "));
+                parent.appendChild(makeFormulaSpan(tok, false));
+            });
+        });
+        return true;
     }
 
     // Characters LaTeX commands are normally built from. A run made

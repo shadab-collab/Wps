@@ -249,7 +249,51 @@
         }
     }
 
+    /* ------------------------------------------------
+       LISTS OF ITEMS ON ONE LINE  (answer keys etc.)
+           1. \frac{9}{5} (1\frac{4}{5}) | 2. \frac{4}{7} | 3. \frac{7}{9} ...
+       Rendered as ONE formula such a line can never wrap and runs out of
+       the column. It is cut at the separators "|" and then at the spaces
+       between items, each piece an inline formula, so the line wraps
+       like ordinary text (the way Gemini shows it).
+    ------------------------------------------------ */
+    // pieces of `latex` between standalone "|" separators, or null
+    function splitAtPipes(latex) {
+        var idx = topLevelIndices(latex, function (c, i, s) {
+            return c === "|" && (i === 0 || /\s/.test(s[i - 1])) && (i === s.length - 1 || /\s/.test(s[i + 1]));
+        });
+        if (!idx.length) return null;
+        var segs = [], start = 0;
+        idx.forEach(function (i) { segs.push(latex.slice(start, i)); start = i + 1; });
+        segs.push(latex.slice(start));
+        segs = segs.map(function (s) { return s.trim(); }).filter(Boolean);
+        return segs.length >= 2 ? segs : null;
+    }
+
+    var OP_EDGE_START = /^(?:[+\-=*\/<>]|\\(?:times|cdot|div|pm|mp|le|ge|leq|geq|neq|to|rightarrow|Rightarrow|approx|sim)(?![A-Za-z]))/;
+    var OP_EDGE_END = /(?:[+\-=*\/<>,]|\\(?:times|cdot|div|pm|mp|le|ge|leq|geq|neq|to|rightarrow|Rightarrow|approx|sim))$/;
+
+    // pieces of `latex` between top-level spaces; a piece next to an
+    // operator stays joined with it ("a + b" is never torn apart). null if
+    // there is only one piece.
+    function splitTokens(latex) {
+        var ws = topLevelIndices(latex, function (c) { return /\s/.test(c); });
+        var raw = [], start = 0;
+        ws.forEach(function (i) { raw.push(latex.slice(start, i)); start = i + 1; });
+        raw.push(latex.slice(start));
+        raw = raw.map(function (t) { return t.trim(); }).filter(Boolean);
+        var out = [];
+        raw.forEach(function (t) {
+            var prev = out[out.length - 1];
+            if (prev !== undefined && (OP_EDGE_END.test(prev) || OP_EDGE_START.test(t))) out[out.length - 1] = prev + " " + t;
+            else out.push(t);
+        });
+        return out.length > 1 ? out : null;
+    }
+
     return {
+        splitAtPipes: splitAtPipes,
+        splitTokens: splitTokens,
         breakBeforeOperators: breakBeforeOperators,
         layoutDisplay: layoutDisplay,
         splitEquationList: splitEquationList,

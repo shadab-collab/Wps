@@ -647,7 +647,7 @@ Toolbar
 }
 
 /* a long formula cut at commas: every piece may wrap onto the next line */
-.latex-formula[data-wrapped="1"] {
+.latex-formula[data-wrapped] {
     white-space: normal;
 }
 

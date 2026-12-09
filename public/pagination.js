@@ -557,7 +557,8 @@
     function getCurrentCssVars() {
         const vars = [
             "--font-size", "--line-height", "--top-margin", "--bottom-margin",
-            "--inside-margin", "--outside-margin", "--gutter-margin", "--column-gap"
+            "--inside-margin", "--outside-margin", "--gutter-margin", "--column-gap",
+            "--doc-font-family"
         ];
         const style = getComputedStyle(document.documentElement);
         return vars.map((v) => v + ":" + style.getPropertyValue(v).trim() + ";").join("");
@@ -587,7 +588,7 @@
         if (node.classList.contains("latex-formula")) {
             let marker = '<span class="latex-formula" data-latex="' + escAttr(node.getAttribute("data-latex") || "") + '"';
             if (node.getAttribute("data-display") === "1") marker += ' data-display="1"';
-            if (node.getAttribute("data-wrapped") === "1") marker += ' data-wrapped="1"';
+            if (node.getAttribute("data-wrapped")) marker += ' data-wrapped="' + escAttr(node.getAttribute("data-wrapped")) + '"';
             if (node.getAttribute("data-eqwrap")) marker += ' data-eqwrap="' + escAttr(node.getAttribute("data-eqwrap")) + '"';
             out.push(marker + "></span>");
             return;

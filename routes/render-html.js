@@ -104,9 +104,9 @@ function renderFormulas(html) {
         const latex = get("data-latex");
         if (latex === null) return whole;
         const display = get("data-display") === "1";
-        const wrapped = get("data-wrapped") === "1";
+        const wrapped = get("data-wrapped"); // "1": cut at commas, "2": cut at the spaces between pieces
         const eqwrap = get("data-eqwrap"); // "1"/"2": set out as an aligned "= ... = ..." chain
-        const cls = 'class="latex-formula"' + (display ? ' data-display="1"' : "") + (wrapped ? ' data-wrapped="1"' : "") + (eqwrap ? ' data-eqwrap="' + eqwrap + '"' : "");
+        const cls = 'class="latex-formula"' + (display ? ' data-display="1"' : "") + (wrapped ? ' data-wrapped="' + wrapped + '"' : "") + (eqwrap ? ' data-eqwrap="' + eqwrap + '"' : "");
 
         if (eqwrap) {
             // same layout the editor used: separate equations on their own lines,
@@ -116,9 +116,10 @@ function renderFormulas(html) {
         }
 
         if (wrapped) {
-            const chunks = WPSMath.splitLatexAtCommas(latex);
+            const bySpace = wrapped === "2";
+            const chunks = bySpace ? WPSMath.splitTokens(latex) : WPSMath.splitLatexAtCommas(latex);
             if (chunks) {
-                const parts = chunks.map((c) => '<span class="lf-part">' + renderOne(c, false) + "</span>").join("<wbr>");
+                const parts = chunks.map((c) => '<span class="lf-part">' + renderOne(c, false) + "</span>").join(bySpace ? " " : "<wbr>");
                 return "<span " + cls + ">" + parts + "</span>";
             }
         }

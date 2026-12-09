@@ -120,7 +120,25 @@
         if (window.WPSEditor && window.WPSEditor.scheduleRepagination) {
             window.WPSEditor.scheduleRepagination();
         }
+        reflowWhenFontLoaded(opt.family);
+
+        // सिर्फ़ फॉन्ट बदला हो (कुछ टाइप न किया हो) तब भी दस्तावेज़ उसी फॉन्ट के
+        // साथ सेव हो, ताकि अगली बार उसी में खुले
+        if (window.WPSEditor && window.WPSEditor.scheduleAutoSave) {
+            window.WPSEditor.scheduleAutoSave();
+        }
     };
+
+    // फॉन्ट की फाइल असल में आने के बाद पेज फिर से बाँटना — नहीं तो पेज
+    // पहले वाले (fallback) फॉन्ट की चौड़ाई से बँटे रह जाते हैं
+    function reflowWhenFontLoaded(family) {
+        if (!document.fonts || !document.fonts.load) return;
+        document.fonts.load("16px " + family).then(function () {
+            if (window.WPSEditor && window.WPSEditor.scheduleRepagination) {
+                window.WPSEditor.scheduleRepagination();
+            }
+        }).catch(function () { /* कोई बात नहीं */ });
+    }
 
     // storage.js इसे किसी सेव्ड दस्तावेज़ को खोलते समय बुलाता है, ताकि
     // dropdown उसी फॉन्ट पर आ जाए जो उस दस्तावेज़ में सेव किया गया था
@@ -133,6 +151,7 @@
         loadGoogleFontIfNeeded(ALL_FONTS[idx].googleFont);
         const select = document.getElementById("font-family-select");
         if (select) select.value = String(idx);
+        reflowWhenFontLoaded(ALL_FONTS[idx].family);
     };
 
     /* ------------------------------------------------
@@ -146,9 +165,11 @@
        अपलोड किया गया था। हर डिवाइस/browser पर हमेशा के लिए चाहिए तो
        ऊपर वाला (b) GitHub फ़ोल्डर तरीक़ा इस्तेमाल करें।
     ------------------------------------------------ */
+    // पुराने तरीक़े (सिर्फ़ इसी browser की मेमोरी) की याद — अब सिर्फ़ पुराने
+    // अपलोड सर्वर पर पहुँचाने के लिए पढ़ी जाती है
     const UPLOAD_STORAGE_KEY = "wps-uploaded-fonts";
 
-    function readUploadedFontsFromStorage() {
+    function readLegacyFonts() {
         try {
             return JSON.parse(localStorage.getItem(UPLOAD_STORAGE_KEY) || "[]");
         } catch (e) {
@@ -156,23 +177,48 @@
         }
     }
 
-    function saveUploadedFontsToStorage(list) {
+    function writeLegacyFonts(list) {
         try {
-            localStorage.setItem(UPLOAD_STORAGE_KEY, JSON.stringify(list));
-        } catch (e) {
-            // storage भर गया हो या browser ने मना कर दिया हो तो चुपचाप छोड़ दें —
-            // फॉन्ट फिर भी इसी session में इस्तेमाल होता रहेगा
+            if (list.length) localStorage.setItem(UPLOAD_STORAGE_KEY, JSON.stringify(list));
+            else localStorage.removeItem(UPLOAD_STORAGE_KEY);
+        } catch (e) { /* ignore */ }
+    }
+
+    // सर्वर पर सेव फॉन्ट को @font-face से जोड़ता है और dropdown लिस्ट में डालता है.
+    // फाइल /api/fonts/file/<नाम> से आती है और browser उसे याद रखता है.
+    function registerServerFont(family, label) {
+        const quoted = '"' + family + '"';
+        if (ALL_FONTS.some(function (f) { return f.family === quoted; })) return;
+        const styleId = "doc-tools-uploadfont-" + family.replace(/[^a-zA-Z0-9]/g, "-");
+        if (!document.getElementById(styleId)) {
+            const style = document.createElement("style");
+            style.id = styleId;
+            style.textContent =
+                '@font-face { font-family: "' + family + '"; src: url("/api/fonts/file/' +
+                encodeURIComponent(family) + '"); font-display: swap; }';
+            document.head.appendChild(style);
+        }
+        ALL_FONTS.push({ label: "📎 " + label, family: quoted });
+    }
+
+    async function uploadFontToServer(blob, family, label) {
+        const res = await fetch(
+            "/api/fonts?family=" + encodeURIComponent(family) + "&label=" + encodeURIComponent(label),
+            { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob }
+        );
+        if (!res.ok) {
+            let msg = "सर्वर पर सेव नहीं हो पाया";
+            try { msg = (await res.json()).error || msg; } catch (e) { /* keep default */ }
+            throw new Error(msg);
         }
     }
 
-    // dataURL (base64) से असल FontFace बनाकर document.fonts में जोड़ता है, और
-    // dropdown लिस्ट (ALL_FONTS) में entry भी डालता है
-    async function activateUploadedFont(label, familyName, dataUrl) {
-        const buffer = await (await fetch(dataUrl)).arrayBuffer();
-        const fontFace = new FontFace(familyName, buffer);
+    // सर्वर न मिले तो सिर्फ़ इस बार के लिए फॉन्ट memory से लगा देना
+    async function activateFontLocally(label, family, buffer) {
+        const fontFace = new FontFace(family, buffer);
         await fontFace.load();
         document.fonts.add(fontFace);
-        ALL_FONTS.push({ label: "📎 " + label, family: '"' + familyName + '"' });
+        ALL_FONTS.push({ label: "📎 " + label, family: '"' + family + '"' });
     }
 
     window.handleFontUpload = async function (event) {
@@ -180,17 +226,19 @@
         if (!file) return;
 
         const label = file.name.replace(/\.[^.]+$/, ""); // extension हटाकर नाम
-        const familyName = "Uploaded-" + Date.now();
+        const family = "Uploaded-" + Date.now();
 
         try {
-            const dataUrl = await new Promise(function (resolve, reject) {
-                const reader = new FileReader();
-                reader.onload = function () { resolve(reader.result); };
-                reader.onerror = reject;
-                reader.readAsDataURL(file);
-            });
-
-            await activateUploadedFont(label, familyName, dataUrl);
+            let savedOnServer = true;
+            let note = "";
+            try {
+                await uploadFontToServer(file, family, label);
+                registerServerFont(family, label);
+            } catch (e) {
+                savedOnServer = false;
+                note = e && e.message ? e.message : "";
+                await activateFontLocally(label, family, await file.arrayBuffer());
+            }
             populateFontSelect();
 
             // नया अपलोड किया फॉन्ट तुरंत select करके लगा भी दें
@@ -200,12 +248,11 @@
                 window.updateFontFamily();
             }
 
-            // localStorage में सेव करें ताकि अगली बार अपने-आप वापस आ जाए
-            const stored = readUploadedFontsFromStorage();
-            stored.push({ label: label, familyName: familyName, dataUrl: dataUrl });
-            saveUploadedFontsToStorage(stored);
-
-            alert('फॉन्ट "' + label + '" जुड़ गया और लागू भी हो गया।');
+            alert(
+                savedOnServer
+                    ? 'फॉन्ट "' + label + '" हमेशा के लिए सेव हो गया और लागू भी हो गया।'
+                    : 'फॉन्ट "' + label + '" अभी लग गया है, पर सर्वर पर सेव नहीं हो पाया (' + note + ") — बंद करने पर चला जाएगा।"
+            );
         } catch (e) {
             alert("यह फॉन्ट फाइल load नहीं हो पाई — कोई और फाइल आज़माएँ।");
         } finally {
@@ -213,16 +260,36 @@
         }
     };
 
-    // पिछली बार अपलोड किए फॉन्ट्स को वापस लोड करना (पेज खुलते ही)
+    // पेज खुलते ही: सर्वर पर सेव सारे फॉन्ट वापस लाना, और इसी browser में पुराने
+    // तरीक़े से रखे फॉन्ट (अगर हों) सर्वर पर भेजकर हमेशा के लिए सेव कर देना.
+    // नाम वही रखा जाता है, इसलिए उनसे सेव हुए पुराने दस्तावेज़ भी वैसे ही खुलते हैं.
     async function restoreUploadedFonts() {
-        const stored = readUploadedFontsFromStorage();
-        for (const item of stored) {
+        let serverList = [];
+        try {
+            const res = await fetch("/api/fonts");
+            if (res.ok) serverList = await res.json();
+        } catch (e) { /* सर्वर न मिला — नीचे पुराने फॉन्ट memory से लगेंगे */ }
+        serverList.forEach(function (f) { registerServerFont(f.family, f.label); });
+
+        const legacy = readLegacyFonts();
+        if (!legacy.length) return;
+        const known = {};
+        serverList.forEach(function (f) { known[f.family] = true; });
+        const remaining = [];
+        for (const item of legacy) {
+            if (known[item.familyName]) continue; // पहले से सर्वर पर है
             try {
-                await activateUploadedFont(item.label, item.familyName, item.dataUrl);
+                const blob = await (await fetch(item.dataUrl)).blob();
+                await uploadFontToServer(blob, item.familyName, item.label);
+                registerServerFont(item.familyName, item.label);
             } catch (e) {
-                // कोई खराब entry हो तो उसे नज़रअंदाज़ करके बाक़ी लोड होते रहें
+                remaining.push(item); // अगली बार फिर कोशिश होगी
+                try {
+                    await activateFontLocally(item.label, item.familyName, await (await fetch(item.dataUrl)).arrayBuffer());
+                } catch (e2) { /* खराब entry — छोड़ दें */ }
             }
         }
+        writeLegacyFonts(remaining);
     }
 
     /* ------------------------------------------------
@@ -262,6 +329,12 @@
 
         await restoreUploadedFonts(); // पहले अपलोड किए फॉन्ट वापस लाएँ
         populateFontSelect();
+
+        // अगर इस बीच कोई दस्तावेज़ खुल चुका था, तो उसके फॉन्ट पर dropdown ले आएँ
+        const current = document.documentElement.style.getPropertyValue("--doc-font-family").trim();
+        if (current && window.WPSEditor && window.WPSEditor.syncFontSelectorUI) {
+            window.WPSEditor.syncFontSelectorUI(current);
+        }
     }
 
     if (document.readyState === "loading") {

@@ -6,6 +6,7 @@ const path = require("path");
 const documentsRouter = require("./routes/documents");
 const exportRouter = require("./routes/export");
 const exportImageRouter = require("./routes/export-image");
+const fontsRouter = require("./routes/fonts");
 
 const app = express();
 const PORT = process.env.PORT || 7700;
@@ -15,6 +16,7 @@ app.use(express.json({ limit: "60mb" })); // a 100+ page document with pictures 
 
 // API routes
 app.use("/api/documents", documentsRouter);
+app.use("/api/fonts", fontsRouter);
 app.use("/api/export-pdf", exportRouter);
 app.use("/api/export-image", exportImageRouter);
 

@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { renderFormulas, documentShell, exclusive } = require("./render-html");
 const { withPage, loadHtml } = require("./browser-pool");
+const { embeddedFontCss } = require("./fonts");
 
 // The exported PDF reuses the editor's own style.css, so margins, columns,
 // fonts and page numbers match the on-screen A4 layout exactly.
@@ -27,7 +28,8 @@ router.post("/", async (req, res) => {
             if (aborted) throw new Error("client disconnected");
             const fullHtml = documentShell(
                 '<div class="editor-container" id="pages-container">' + renderFormulas(html) + "</div>",
-                cssVars
+                cssVars,
+                await embeddedFontCss(cssVars)
             );
             return withPage(async (page) => {
                 currentPage = page;

@@ -274,6 +274,14 @@
         autoSaveTimer = setTimeout(() => saveDocument(true), AUTOSAVE_DELAY);
     }
 
+    // Font, size, spacing and margins are saved with the document too, but
+    // changing only those fires no "input" event — so the toolbar calls this
+    // to get them saved as well (only when a document is open).
+    window.WPSEditor = window.WPSEditor || {};
+    window.WPSEditor.scheduleAutoSave = function () {
+        if (currentDocId) scheduleAutoSave();
+    };
+
     /* ------------------------------------------------
        LANDING SCREEN (shown on first load — choose New or Saved
        before touching the editor at all)
